@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vulpy-ai-sec"
+version = "2.0.0"
+description = "AI-Enabled AppSec Pipeline: SAST, SCA, Secrets, SBOM, OWASP ASVS mapping, verified auto-patching and CI/CD Security Gate."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic>=2.0,<3.0",
+    "click>=8.1",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+scanners = [
+    "semgrep>=1.90",
+    "pip-audit>=2.7",
+    "cyclonedx-bom>=4.0",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+vulpy = "vulpy.cli:cli"
+
+[tool.setuptools.packages.find]
+include = ["vulpy*"]
+
+[tool.setuptools.package-data]
+vulpy = ["data/*.csv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

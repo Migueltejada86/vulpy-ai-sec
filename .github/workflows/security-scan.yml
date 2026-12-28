@@ -1,0 +1,84 @@
+name: Vulpy AI Security Scan
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+jobs:
+  test-and-security-gate:
+    name: Tests & Vulpy Security Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Vulpy and scanners
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[scanners,dev]"
+
+      - name: Run Vulpy unit & integration tests
+        run: pytest -v
+
+      - name: Run Vulpy Self-Scan (CI Security Gate on vulpy/)
+        id: vulpy_scan
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          vulpy scan vulpy \
+            --fail-on HIGH \
+            --format md,html,json,sarif \
+            --output-dir reports
+
+      - name: Verify Vulpy detects vulnerabilities on test_repo/malo.py
+        run: |
+          set +e
+          vulpy scan test_repo --no-llm --fail-on HIGH --format md --output-dir reports-demo --quiet
+          EXIT_CODE=$?
+          set -e
+          echo "Demo scan exit code: $EXIT_CODE"
+          if [ "$EXIT_CODE" -ne 1 ]; then
+            echo "::error::Expected Vulpy to FAIL gate on vulnerable test_repo/malo.py"
+            exit 1
+          fi
+
+      - name: Upload Security Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulpy-security-reports
+          path: |
+            reports/vulpy-report.md
+            reports/vulpy-report.html
+            reports/vulpy-report.json
+            reports/vulpy-report.sarif
+            reports-demo/vulpy-report.md
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always() && hashFiles('reports/vulpy-report.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: reports/vulpy-report.sarif
+
+      - name: Comment PR with Vulpy Report
+        if: github.event_name == 'pull_request' && always() && hashFiles('reports/vulpy-report.md') != ''
+        uses: peter-evans/create-or-update-comment@v4
+        with:
+          issue-number: ${{ github.event.pull_request.number }}
+          body-path: reports/vulpy-report.md
