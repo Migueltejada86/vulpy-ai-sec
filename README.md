@@ -1,57 +1,105 @@
-### Vulpy v1.0 ⚡ - AI-Enabled Secure Code Scanner ⚡
+# 🛡️ Vulpy v2.0 — AI-Enabled AppSec Pipeline
 
-Pipeline de seguridad multi-agente que automatiza SAST, code review y auto-patching usando LLMs.
+Pipeline modular de seguridad en Python puro que automatiza **SAST + SCA + Secrets + SBOM + OWASP ASVS 4.0 + Auto-Patching verificado + CI/CD Security Gate**.
 
-Vulpy escanea código con Semgrep, analiza hallazgos con GPT-4, explica la vulnerabilidad con contexto OWASP/CWE, genera parches `diff` y propone tests de validación.
+Diseñado para equipos de desarrollo, startups y auditorías AppSec que necesitan detectar vulnerabilidades reales, generar reportes ejecutivos listos para auditoría y proponer parches verificados en sandbox sin depender de frameworks pesados.
 
-## 🚀 Features v1.0
+---
 
-- **Agente 1 - Detector**: SAST con Semgrep `p/security-audit`
-- **Agente 2 - Explainer**: Explicación en español con OWASP Top 10 y CWE
-- **Agente 3 - Patcher**: Generación automática de parches `diff`
-- **Agente 4 - Tester**: Tests `pytest` para validar el fix
+## ✨ Qué incluye v2.0
+
+- **SAST real (`vulpy/scanners/sast.py`)**: ejecuta **Semgrep** (`p/security-audit` + reglas locales empaquetadas en `vulpy/data/rules.yaml`) con fallback determinista por AST de Python para entornos offline.
+- **SCA + SBOM reales (`vulpy/scanners/sca.py`)**: auditoría de dependencias con **`pip-audit`** (CVEs reales, sin datos hardcodeados) e inventario **SBOM CycloneDX** (`cyclonedx-py`).
+- **Secrets Scanner (`vulpy/scanners/secrets.py`)**: detección de credenciales hardcodeadas (AWS, GitHub, Groq, OpenAI, claves privadas y secretos genéricos) con **redacción automática** para nunca exponer valores reales en PRs ni logs.
+- **Mapeo determinista OWASP Top 10 (2021) + OWASP ASVS 4.0 (`vulpy/asvs.py`)**: enlaza cada CWE contra `vulpy/data/owasp-asvs-4.0.csv` sin alucinaciones.
+- **Pipeline Multi-Agente modular (`vulpy/agents/`)**:
+  1. **Triage (`triage.py`)**: deduplicación por ubicación/CWE y filtrado opcional de falsos positivos con LLM.
+  2. **Explainer (`explainer.py`)**: explicación en español o inglés (escenario de explotación, impacto y regla de prevención).
+  3. **Patcher (`patcher.py`)**: genera `diff` unificado y código corregido (LLM o remediación determinista).
+  4. **Tester (`tester.py`)**: genera tests `pytest` específicos para cada vulnerabilidad detectada.
+  5. **Verifier (`verifier.py`)**: aplica el parche en un sandbox temporal, valida sintaxis con `ast.parse` y re-escanea para marcar el fix como **VERIFIED**.
+  6. **Red Team / Security Gate (`redteam.py`)**: decisión determinista `PASS`/`FAIL` según umbral (`--fail-on`), sin `grep` frágiles sobre texto.
+- **Multi-provider LLM + Caché en disco (`vulpy/llm.py`, `vulpy/cache.py`)**: soporta **Groq**, **OpenAI**, **Gemini**, **Ollama** (local) y modo **`--no-llm`** 100% determinista/offline. Cachea por hash SHA-256 para ahorrar tokens en CI.
+- **4 formatos de reporte (`vulpy/reporters/`)**:
+  - **Markdown** (`vulpy-report.md`) — ideal para comentarios automáticos en Pull Requests.
+  - **HTML Ejecutivo / Print-to-PDF** (`vulpy-report.html`) — listo para entregar en auditorías de clientes.
+  - **SARIF 2.1.0** (`vulpy-report.sarif`) — integración nativa con GitHub Code Scanning (*Security tab*).
+  - **JSON** (`vulpy-report.json`) — consumo por dashboards y automatizaciones.
+
+---
 
 ## 📦 Instalación
 
 ```bash
 git clone https://github.com/Migueltejada86/vulpy-ai-sec.git
 cd vulpy-ai-sec
-pip install semgrep openai python-dotenv
-Crea un `.env` con tu `OPENAI_API_KEY`
-```
-## 🛠️ Uso
-```python
-python main.py <pr_number>
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[scanners,dev]"
 ```
 
-### 🎯 Demo
-Escanea `test_repo/malo.py` y detecta `shell=True`:
-[*] Revisando PR #1 en ./test_repo
-[!] 1 hallazgos. Filtrando con LLM...
+Configura opcionalmente un proveedor LLM copiando `.env.example` a `.env`:
 
---- HALLAZGO ---
-Archivo: test_repo/malo.py:6
-Riesgo: Alto (HIGH)
-Explicacion: Vulnerabilidad de seguridad: Inyección de comandos
-Parche Sugerido: Cambiar shell=True a shell=False
-Test Sugerido: pytest para validar el fix
+```bash
+cp .env.example .env
+# Configura GROQ_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY u OLLAMA_BASE_URL
+```
+
+> Si no hay ninguna API key configurada, Vulpy ejecuta automáticamente en **modo determinista offline** (SAST + SCA + Secrets + ASVS + parches deterministas verificados + Security Gate).
+
+---
+
+## 🛠️ Uso CLI
+
+```bash
+# Escaneo rápido de una carpeta (genera vulpy-report.md)
+vulpy scan ./examples/vulnerable_app --no-fail
+
+# Escaneo completo con todos los reportes (Markdown, HTML audit, JSON, SARIF)
+vulpy scan ./mi_proyecto --fail-on HIGH --format md,html,json,sarif --output-dir ./reports
+
+# Modo offline determinista (costo $0 en tokens)
+vulpy scan ./test_repo --no-llm --fail-on HIGH
+
+# Elegir proveedor LLM e idioma explícitamente
+vulpy scan ./mi_proyecto --provider groq --lang es --fail-on CRITICAL
+
+# También funciona vía main.py
+python main.py scan ./test_repo --no-fail
+```
+
+### Códigos de salida (CI/CD Gate)
+- `0` -> **PASS** (0 hallazgos con severidad `>= --fail-on`)
+- `1` -> **FAIL** (al menos 1 hallazgo bloqueante)
+
+---
+
+## ⚙️ GitHub Actions CI/CD
+
+El workflow incluido en `.github/workflows/security-scan.yml` ejecuta automáticamente en cada push y Pull Request:
+1. Suite de tests (`pytest -v`).
+2. Auto-escaneo de `vulpy/` con Security Gate (`--fail-on HIGH`).
+3. Verificación de detección sobre `test_repo/malo.py` (confirma que el gate bloquea código vulnerable).
+4. Subida de artefactos (`md`, `html`, `json`, `sarif`), carga en **GitHub Code Scanning (SARIF)** y comentario automático en el PR.
+
+Secrets soportados en el repositorio: `GROQ_API_KEY` (recomendado) u `OPENAI_API_KEY`.
+
+---
+
+## 🧪 Tests
+
+```bash
+pytest -v
+```
+
+---
+
+## 🖼️ Demo
+
 ![Demo Vulpy](./docs/vulpy-demo.png)
 
-## 🛣️ Roadmap v2.0
+---
 
-- [ ] CrewAI / Multi-Agent Framework
-- [ ] SCA: pip-audit + npm audit
-- [ ] SBOM con Syft
-- [ ] Multi-lenguaje: Python, JavaScript, Java
-- [ ] GitHub Actions CI/CD Security Gate
+## 📄 Licencia
 
-## 🧰 Tech Stack
-`Python` `Semgrep` `OpenAI` `SAST` `AppSec`
-
-## License
-MIT
-
-## 👨‍💻 Autor
-
-GitHub: https://github.com/Migueltejada86
-Hack The Box: miguelt86 🐍x💻
+MIT — Autor: [Miguel Tejada](https://github.com/Migueltejada86)

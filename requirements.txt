@@ -1,7 +1,6 @@
-semgrep
-crewai
-crewai-tools
-python-dotenv
-langchain-groq
-groq
-pip-audit
+pydantic>=2.0,<3.0
+click>=8.1
+python-dotenv>=1.0
+semgrep>=1.90
+pip-audit>=2.7
+cyclonedx-bom>=4.0
