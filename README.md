@@ -1,24 +1,24 @@
-# 🛡️ Vulpy v2.0 — AI-Enabled AppSec Pipeline
+# 🛡️ Vulpy v2.2 — AI-Enabled AppSec Pipeline
 
-Pipeline modular de seguridad en Python puro que automatiza **SAST + SCA + Secrets + SBOM + OWASP ASVS 4.0 + Auto-Patching verificado + CI/CD Security Gate**.
+Pipeline modular de seguridad en Python puro que automatiza **SAST + SCA (Python & Node.js) + Secrets + SBOM + OWASP ASVS 4.0 + Auto-Patching verificado + CI/CD Security Gate**.
 
 Diseñado para equipos de desarrollo, startups y auditorías AppSec que necesitan detectar vulnerabilidades reales, generar reportes ejecutivos listos para auditoría y proponer parches verificados en sandbox sin depender de frameworks pesados.
 
 ---
 
-## ✨ Qué incluye v2.0
+## ✨ Qué incluye v2.2
 
 - **SAST real (`vulpy/scanners/sast.py`)**: ejecuta **Semgrep** (`p/security-audit` + reglas locales empaquetadas en `vulpy/data/rules.yaml`) con fallback determinista por AST de Python para entornos offline.
-- **SCA + SBOM reales (`vulpy/scanners/sca.py`)**: auditoría de dependencias con **`pip-audit`** (CVEs reales, sin datos hardcodeados) e inventario **SBOM CycloneDX** (`cyclonedx-py`).
-- **Secrets Scanner (`vulpy/scanners/secrets.py`)**: detección de credenciales hardcodeadas (AWS, GitHub, Groq, OpenAI, claves privadas y secretos genéricos) con **redacción automática** para nunca exponer valores reales en PRs ni logs.
+- **SCA + SBOM multi-ecosistema (`vulpy/scanners/sca.py`)**: auditoría real de dependencias Python (`pip-audit` + CycloneDX) **y Node.js/TS (`npm audit` + `package.json` SBOM `pkg:npm/...`)**, sin datos hardcodeados.
+- **Secrets Scanner inteligente (`vulpy/scanners/secrets.py`)**: detección de credenciales hardcodeadas (AWS, GitHub, Groq, OpenAI, claves privadas y secretos genéricos) con **redacción automática** (incluso en líneas de contexto de diffs) y filtrado inteligente de mocks en `tests/` (`--include-test-secrets` opcional; claves reales de proveedor siempre alertan).
 - **Mapeo determinista OWASP Top 10 (2021) + OWASP ASVS 4.0 (`vulpy/asvs.py`)**: enlaza cada CWE contra `vulpy/data/owasp-asvs-4.0.csv` sin alucinaciones.
 - **Pipeline Multi-Agente modular (`vulpy/agents/`)**:
-  1. **Triage (`triage.py`)**: deduplicación por ubicación/CWE y filtrado opcional de falsos positivos con LLM.
+  1. **Triage (`triage.py`)**: deduplicación multilínea (±3 líneas por archivo/CWE) y filtrado opcional de falsos positivos con LLM.
   2. **Explainer (`explainer.py`)**: explicación en español o inglés (escenario de explotación, impacto y regla de prevención).
-  3. **Patcher (`patcher.py`)**: genera `diff` unificado y código corregido (LLM o remediación determinista).
+  3. **Patcher (`patcher.py`)**: genera `diff` unificado redactado y código corregido (LLM o remediación determinista).
   4. **Tester (`tester.py`)**: genera tests `pytest` específicos para cada vulnerabilidad detectada.
   5. **Verifier (`verifier.py`)**: aplica el parche en un sandbox temporal, valida sintaxis con `ast.parse` y re-escanea para marcar el fix como **VERIFIED**.
-  6. **Red Team / Security Gate (`redteam.py`)**: decisión determinista `PASS`/`FAIL` según umbral (`--fail-on`), sin `grep` frágiles sobre texto.
+  6. **Red Team / Security Gate (`redteam.py`)**: Score 0–100 (A–F) y esfuerzo de remediación **agrupado por paquete único en SCA** + gate determinista `PASS`/`FAIL`.
 - **Multi-provider LLM + Caché en disco (`vulpy/llm.py`, `vulpy/cache.py`)**: soporta **Groq**, **OpenAI**, **Gemini**, **Ollama** (local) y modo **`--no-llm`** 100% determinista/offline. Cachea por hash SHA-256 para ahorrar tokens en CI.
 - **4 formatos de reporte (`vulpy/reporters/`)**:
   - **Markdown** (`vulpy-report.md`) — ideal para comentarios automáticos en Pull Requests.
@@ -57,6 +57,15 @@ vulpy scan ./examples/vulnerable_app --no-fail
 
 # Escaneo completo con todos los reportes (Markdown, HTML audit, JSON, SARIF)
 vulpy scan ./mi_proyecto --fail-on HIGH --format md,html,json,sarif --output-dir ./reports
+
+# Informe Ejecutivo marca blanca listo para imprimir a PDF (auditorías a clientes)
+vulpy scan ./mi_proyecto --format html,md,sarif --output-dir ./entrega \
+  --brand "Miguel Tejada AppSec" --client "Empresa Cliente SA" \
+  --auditor "Miguel Ángel Tejada" --website "https://migueltejada.dev"
+
+# Previsualizar y aplicar parches verificados en sandbox (con PR automático opcional)
+vulpy fix ./examples/vulnerable_app --no-llm
+vulpy fix ./mi_proyecto --apply --create-pr --base main
 
 # Modo offline determinista (costo $0 en tokens)
 vulpy scan ./test_repo --no-llm --fail-on HIGH

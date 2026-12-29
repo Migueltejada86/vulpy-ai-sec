@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vulpy-ai-sec"
-version = "2.0.0"
+version = "2.2.0"
 description = "AI-Enabled AppSec Pipeline: SAST, SCA, Secrets, SBOM, OWASP ASVS mapping, verified auto-patching and CI/CD Security Gate."
 readme = "README.md"
 license = "MIT"

@@ -143,6 +143,22 @@ class GateDecision(BaseModel):
     top_risks: list[str] = Field(default_factory=list)
 
 
+class AuditMetadata(BaseModel):
+    brand_name: str = "Vulpy AppSec"
+    client_name: str = ""
+    auditor_name: str = ""
+    contact_email: str = ""
+    website: str = ""
+
+
+class SecurityScore(BaseModel):
+    score: int = 100
+    grade: Literal["A", "B", "C", "D", "F"] = "A"
+    risk_level: Literal["LOW", "MODERATE", "HIGH", "CRITICAL"] = "LOW"
+    estimated_remediation_hours: float = 0.0
+    hours_saved_by_autofix: float = 0.0
+
+
 class ScanSummary(BaseModel):
     total_findings: int = 0
     sast_count: int = 0
@@ -158,11 +174,13 @@ class ScanSummary(BaseModel):
 
 
 class ScanReport(BaseModel):
-    tool_version: str = "2.0.0"
+    tool_version: str = "2.2.0"
     target: str
     timestamp: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
+    audit_meta: AuditMetadata = Field(default_factory=AuditMetadata)
+    security_score: SecurityScore = Field(default_factory=SecurityScore)
     summary: ScanSummary
     gate: GateDecision
     findings: list[EnrichedFinding] = Field(default_factory=list)

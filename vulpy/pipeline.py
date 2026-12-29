@@ -8,7 +8,7 @@ from collections import Counter
 from vulpy import __version__
 from vulpy.agents.explainer import explain_finding
 from vulpy.agents.patcher import propose_patch
-from vulpy.agents.redteam import evaluate_gate
+from vulpy.agents.redteam import calculate_security_score, evaluate_gate
 from vulpy.agents.tester import generate_test
 from vulpy.agents.triage import triage_findings
 from vulpy.agents.verifier import verify_patch
@@ -78,8 +78,9 @@ def run_pipeline(config: VulpyConfig) -> ScanReport:
 
     warnings.extend(w for w in llm.warnings if w not in warnings)
 
-    # 4. Deterministic Security Gate
+    # 4. Deterministic Security Gate & Posture Score
     gate = evaluate_gate(enriched, fail_on=config.fail_on)
+    security_score = calculate_security_score(enriched)
 
     # 5. Summary metrics
     sev_counts = Counter(ef.finding.severity.value for ef in enriched)
@@ -101,6 +102,8 @@ def run_pipeline(config: VulpyConfig) -> ScanReport:
     return ScanReport(
         tool_version=__version__,
         target=str(config.target_path),
+        audit_meta=config.audit_meta,
+        security_score=security_score,
         summary=summary,
         gate=gate,
         findings=enriched,

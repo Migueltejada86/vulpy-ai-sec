@@ -21,6 +21,7 @@ def render_markdown(report: ScanReport) -> str:
         f"# 🛡️ Vulpy AI Security Report — {gate_icon}",
         "",
         f"- **Target:** `{report.target}`",
+        f"- **Security Posture:** **{report.security_score.grade} ({report.security_score.score}/100)** · Risk: `{report.security_score.risk_level}`",
         f"- **Timestamp (UTC):** `{report.timestamp}`",
         f"- **Gate Policy:** Fail on `>= {report.gate.fail_on.value}` ({report.gate.blocking_count} blocking)",
         f"- **LLM Engine:** `{s.llm_provider}`" + (f" (`{s.llm_model}`)" if s.llm_model else " (deterministic mode)"),

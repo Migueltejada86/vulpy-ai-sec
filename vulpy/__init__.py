@@ -1,3 +1,3 @@
-"""Vulpy v2.0 — AI-Enabled AppSec Pipeline."""
+"""Vulpy v2.2 — AI-Enabled AppSec Pipeline."""
 
-__version__ = "2.0.0"
+__version__ = "2.2.0"

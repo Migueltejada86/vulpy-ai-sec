@@ -9,6 +9,7 @@ from pathlib import Path
 
 from vulpy.llm import LLMClient
 from vulpy.models import Finding, FindingCategory, PatchProposal
+from vulpy.scanners.secrets import redact_secrets_in_text
 
 
 def make_unified_diff(original: str, patched: str, file_path: str) -> str:
@@ -18,7 +19,7 @@ def make_unified_diff(original: str, patched: str, file_path: str) -> str:
         fromfile=f"a/{file_path}",
         tofile=f"b/{file_path}",
     )
-    return "".join(diff_lines).strip()
+    return redact_secrets_in_text("".join(diff_lines).strip())
 
 
 def _deterministic_patch(finding: Finding, file_content: str) -> PatchProposal:

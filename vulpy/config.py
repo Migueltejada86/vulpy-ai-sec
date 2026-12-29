@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from vulpy.models import Severity
+from vulpy.models import AuditMetadata, Severity
 
 try:
     from dotenv import load_dotenv
@@ -26,6 +26,7 @@ class VulpyConfig(BaseModel):
     enable_sast: bool = True
     enable_sca: bool = True
     enable_secrets: bool = True
+    include_test_secrets: bool = False
     enable_sbom: bool = True
     enable_llm: bool = True
     enable_patch_verification: bool = True
@@ -33,6 +34,7 @@ class VulpyConfig(BaseModel):
     cache_dir: Path = Field(default_factory=lambda: Path(".vulpy-cache"))
     use_cache: bool = True
     llm_timeout_seconds: int = 45
+    audit_meta: AuditMetadata = Field(default_factory=AuditMetadata)
     exclude_dirs: tuple[str, ...] = (
         ".git",
         ".venv",

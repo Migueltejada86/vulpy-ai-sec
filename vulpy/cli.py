@@ -9,7 +9,8 @@ import click
 
 from vulpy import __version__
 from vulpy.config import VulpyConfig
-from vulpy.models import Severity
+from vulpy.fixer import apply_verified_fixes, create_autofix_pr
+from vulpy.models import AuditMetadata, Severity
 from vulpy.pipeline import run_pipeline
 from vulpy.reporters.html import render_html
 from vulpy.reporters.json_reporter import render_json
@@ -20,7 +21,7 @@ from vulpy.reporters.sarif import render_sarif
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, prog_name="vulpy")
 def cli() -> None:
-    """Vulpy — AI-Enabled AppSec Pipeline (SAST + SCA + Secrets + SBOM + Auto-Patch)."""
+    """Vulpy — AI-Enabled AppSec Pipeline (SAST + SCA + Secrets + SBOM + Auto-Fix)."""
 
 
 @cli.command("scan")
@@ -49,6 +50,11 @@ def cli() -> None:
 @click.option("--no-sca", is_flag=True, help="Skip SCA (pip-audit) dependency scanning.")
 @click.option("--no-sbom", is_flag=True, help="Skip CycloneDX SBOM generation.")
 @click.option("--no-secrets", is_flag=True, help="Skip secrets scanning.")
+@click.option(
+    "--include-test-secrets",
+    is_flag=True,
+    help="Also flag generic credential assignments inside test files (provider keys are always flagged).",
+)
 @click.option("--no-cache", is_flag=True, help="Disable LLM response disk cache.")
 @click.option("--no-fail", is_flag=True, help="Always exit with code 0 even when gate fails.")
 @click.option(
@@ -65,6 +71,11 @@ def cli() -> None:
     show_default=True,
     help="Directory where report artifacts (vulpy-report.*) will be written.",
 )
+@click.option("--brand", default="Vulpy AppSec", show_default=True, help="White-label brand name for HTML audit report.")
+@click.option("--client", default="", help="Client or company name for executive HTML audit report.")
+@click.option("--auditor", default="", help="Auditor name displayed in executive HTML audit report.")
+@click.option("--contact", default="", help="Contact email displayed in executive HTML audit footer.")
+@click.option("--website", default="", help="Website displayed in executive HTML audit footer.")
 @click.option("--quiet", is_flag=True, help="Suppress Markdown printout to stdout.")
 def scan_cmd(
     target: Path,
@@ -76,10 +87,16 @@ def scan_cmd(
     no_sca: bool,
     no_sbom: bool,
     no_secrets: bool,
+    include_test_secrets: bool,
     no_cache: bool,
     no_fail: bool,
     formats: str,
     output_dir: Path,
+    brand: str,
+    client: str,
+    auditor: str,
+    contact: str,
+    website: str,
     quiet: bool,
 ) -> None:
     """Scan a repository, directory, or file for security vulnerabilities."""
@@ -93,7 +110,15 @@ def scan_cmd(
         enable_sca=not no_sca,
         enable_sbom=not no_sbom,
         enable_secrets=not no_secrets,
+        include_test_secrets=include_test_secrets,
         use_cache=not no_cache,
+        audit_meta=AuditMetadata(
+            brand_name=brand,
+            client_name=client,
+            auditor_name=auditor,
+            contact_email=contact,
+            website=website,
+        ),
     )
 
     report = run_pipeline(config)
@@ -132,3 +157,53 @@ def scan_cmd(
     if report.gate.status == "FAIL" and not no_fail:
         sys.exit(1)
     sys.exit(0)
+
+
+@cli.command("fix")
+@click.argument("target", default=".", type=click.Path(exists=True, path_type=Path))
+@click.option("--apply", "apply_changes", is_flag=True, help="Write verified patches to disk (default is dry-run).")
+@click.option("--create-pr", is_flag=True, help="Commit applied fixes to a new branch and open a GitHub PR (implies --apply).")
+@click.option("--base", default="main", show_default=True, help="Base branch for --create-pr.")
+@click.option("--no-llm", is_flag=True, help="Use deterministic patches only.")
+@click.option(
+    "--provider",
+    type=click.Choice(["auto", "groq", "openai", "gemini", "ollama", "none"], case_sensitive=False),
+    default=None,
+    help="LLM provider.",
+)
+def fix_cmd(
+    target: Path,
+    apply_changes: bool,
+    create_pr: bool,
+    base: str,
+    no_llm: bool,
+    provider: str | None,
+) -> None:
+    """Preview or apply sandbox-verified security auto-fixes (and optionally open a PR)."""
+    if create_pr:
+        apply_changes = True
+
+    config = VulpyConfig.from_env(
+        target_path=target,
+        provider=("none" if no_llm else provider.lower()) if (no_llm or provider) else None,
+        enable_llm=not no_llm,
+        enable_sca=False,
+        enable_sbom=False,
+    )
+    report = run_pipeline(config)
+    res = apply_verified_fixes(report, target_root=target, dry_run=not apply_changes)
+
+    mode = "APPLIED" if apply_changes else "DRY-RUN"
+    click.echo(f"[vulpy fix — {mode}] Verified fixes ready: {len(res.applied_fixes)} | Skipped: {len(res.skipped_findings)}")
+    for fx in res.applied_fixes:
+        click.echo(f"  ✓ {fx.file_path}:{fx.line} [{fx.rule_id}] — {fx.rationale}")
+    for w in res.warnings:
+        click.echo(f"  ! {w}", err=True)
+
+    if create_pr and res.modified_files:
+        repo_root = target if target.is_dir() else target.parent
+        pr_url, pr_warnings = create_autofix_pr(repo_root=repo_root, fix_result=res, base_branch=base)
+        for w in pr_warnings:
+            click.echo(f"  ! {w}", err=True)
+        if pr_url:
+            click.echo(f"\n[vulpy] Pull Request created: {pr_url}")
